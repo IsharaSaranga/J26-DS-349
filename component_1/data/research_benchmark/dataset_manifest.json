@@ -1,0 +1,6 @@
+{
+  "raw_reviews": 4227,
+  "added_scope_negatives": 1943,
+  "unknown_or_in_scope_unretained_skipped": 0,
+  "scope": "Only verified mapping exclusions; not universally aspect-free. Historical test remains exploratory."
+}

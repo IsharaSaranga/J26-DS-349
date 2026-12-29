@@ -1,0 +1,3 @@
+review_id,domain,split,text,canonical_aspects,semantic_groups,aspect_ids,num_canonical_aspects,is_multi_label
+laptop_train_00497,laptop,train,easy to use .,"[""usability""]","[""COMMON""]",[26],1,False
+laptop_train_00653,laptop,train,nice keyboard .,"[""keyboard""]","[""LAPTOP_SPECIFIC""]",[13],1,False

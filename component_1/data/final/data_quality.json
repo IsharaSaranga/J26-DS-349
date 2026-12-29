@@ -1,0 +1,21 @@
+{
+  "original_review_count": 2280,
+  "retained_reviews": 2278,
+  "cross_split_exclusions": 2,
+  "original_annotation_rows": 3742,
+  "retained_annotation_rows": 3740,
+  "canonical_pairs": 3069,
+  "ambiguous_pairs": 89,
+  "eligible_sentiment_pairs": 2980,
+  "review_split_counts": {
+    "dev": 334,
+    "test": 573,
+    "train": 1371
+  },
+  "term_evidence_counts": {
+    "explicit_term": 2703,
+    "null_only": 359,
+    "mixed_term": 7
+  },
+  "policy": "test > dev > train for normalized duplicate text; same-split distinct IDs retained; ambiguous canonical sentiments excluded only from 3-class targets; null_only is proxy, not verified implicit gold"
+}

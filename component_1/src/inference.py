@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import torch
 import torch.nn as nn
-from transformers import AutoModel, AutoModelForSequenceClassification, AutoTokenizer
+from prepare_shared_input import prepare
 
 FINAL_COLUMNS = [
     "review_id","product_id","domain","timestamp","text","canonical_aspect",
@@ -22,9 +22,10 @@ INPUT_COLUMNS = ["review_id","product_id","domain","timestamp","text"]
 
 class B4HierarchyGuided(nn.Module):
     def __init__(self, model_name, common_labels, phone_specific_labels,
-                 laptop_specific_labels, projection_dim, dropout):
+                 laptop_specific_labels, projection_dim, dropout, encoder_config=None):
         super().__init__()
-        self.encoder = AutoModel.from_pretrained(model_name)
+        from transformers import AutoModel, AutoConfig
+        self.encoder = AutoModel.from_config(AutoConfig.from_pretrained(encoder_config)) if encoder_config else AutoModel.from_pretrained(model_name)
         hidden = self.encoder.config.hidden_size
         self.shared_proj = nn.Sequential(nn.Linear(hidden, projection_dim), nn.Tanh(), nn.Dropout(dropout))
         self.phone_private = nn.Sequential(nn.Linear(hidden, projection_dim), nn.Tanh(), nn.Dropout(dropout))
@@ -85,6 +86,11 @@ def build_domain_valid_mask(domain, config):
 def load_models(project_root, device):
     aspect_dir = project_root / "artifacts" / "aspect_b4"
     sentiment_dir = project_root / "artifacts" / "sentiment"
+    required = [aspect_dir / 'b4_hgss_state_dict.pt', aspect_dir / 'b4_inference_config.json', aspect_dir / 'tokenizer', sentiment_dir / 'sentiment_model_state_dict.pt', sentiment_dir / 'sentiment_inference_config.json', sentiment_dir / 'tokenizer']
+    missing = [str(p) for p in required if not p.exists()]
+    if missing:
+        raise FileNotFoundError('Missing trained artifacts. Run notebooks 03 and 04 or restore original artifacts: ' + '; '.join(missing))
+    from transformers import AutoModelForSequenceClassification, AutoTokenizer, AutoConfig
     aspect_config = load_json(aspect_dir / "b4_inference_config.json")
     sentiment_config = load_json(sentiment_dir / "sentiment_inference_config.json")
     aspect_tokenizer = AutoTokenizer.from_pretrained(aspect_dir / "tokenizer")
@@ -92,14 +98,15 @@ def load_models(project_root, device):
     aspect_model = B4HierarchyGuided(
         aspect_config["model_name"], aspect_config["common_labels"],
         aspect_config["phone_specific_labels"], aspect_config["laptop_specific_labels"],
-        int(aspect_config["projection_dim"]), float(aspect_config["dropout"])
+        int(aspect_config["projection_dim"]), float(aspect_config["dropout"]),
+        aspect_dir / "encoder_config" if (aspect_dir / "encoder_config").exists() else None
     )
     aspect_state = torch.load(aspect_dir / "b4_hgss_state_dict.pt", map_location=device, weights_only=True)
     aspect_model.load_state_dict(aspect_state)
     aspect_model.to(device).eval()
     sentiment_to_id = {str(k): int(v) for k, v in sentiment_config["sentiment_to_id"].items()}
     id_to_sentiment = {int(k): v for k, v in sentiment_config["id_to_sentiment"].items()}
-    sentiment_model = AutoModelForSequenceClassification.from_pretrained(
+    sentiment_model = AutoModelForSequenceClassification.from_config(AutoConfig.from_pretrained(sentiment_dir / "model_config")) if (sentiment_dir / "model_config").exists() else AutoModelForSequenceClassification.from_pretrained(
         sentiment_config["model_name"], num_labels=3,
         label2id=sentiment_to_id, id2label=id_to_sentiment
     )
@@ -117,9 +124,9 @@ def infer_aspects(row, model, tokenizer, config, device):
         logits = model(encoded["input_ids"], encoded["attention_mask"], domain_id)
         probs = torch.sigmoid(logits).cpu().numpy()[0]
     valid_mask = build_domain_valid_mask(row["domain"], config)
-    threshold = float(config["threshold"])
     detected = []
     for idx, aspect in enumerate(config["global_labels"]):
+        threshold = float(config.get("thresholds", {}).get(f'{row["domain"]}:{config["semantic_group_by_aspect"][aspect]}', config["threshold"]))
         if valid_mask[idx] and float(probs[idx]) >= threshold:
             detected.append({
                 "canonical_aspect": aspect,
@@ -138,7 +145,8 @@ def infer_sentiment(text, aspect, model, tokenizer, config, device):
     probs = stable_softmax(logits / float(config["temperature"]))[0]
     pred_id = int(np.argmax(probs))
     id_to_sentiment = {int(k): v for k, v in config["id_to_sentiment"].items()}
-    p_negative, p_neutral, p_positive = map(float, probs)
+    sentiment_to_id = config["sentiment_to_id"]
+    p_negative, p_neutral, p_positive = [float(probs[int(sentiment_to_id[k])]) for k in ("negative", "neutral", "positive")]
     return {
         "predicted_sentiment": id_to_sentiment[pred_id],
         "p_negative": p_negative,
@@ -163,7 +171,7 @@ def validate_export(df):
 
 def run_inference(input_path, output_path, project_root):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    batch = pd.read_csv(input_path)
+    batch = prepare(pd.read_csv(input_path, dtype=str, keep_default_na=False), {k:k for k in INPUT_COLUMNS})
     validate_input(batch)
     aspect_model, aspect_tokenizer, aspect_config, sentiment_model, sentiment_tokenizer, sentiment_config = load_models(project_root, device)
     run_id = "c1_" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -174,6 +182,7 @@ def run_inference(input_path, output_path, project_root):
             status_rows.append({"review_id": row["review_id"], "product_id": row["product_id"],
                                 "domain": row["domain"], "status": "no_aspect_detected", "run_id": run_id})
             continue
+        status_rows.append({"review_id": row["review_id"], "product_id": row["product_id"], "domain": row["domain"], "status": "predicted", "run_id": run_id})
         for aspect_result in detected:
             sentiment_result = infer_sentiment(row["text"], aspect_result["canonical_aspect"], sentiment_model,
                                                sentiment_tokenizer, sentiment_config, device)
@@ -188,7 +197,7 @@ def run_inference(input_path, output_path, project_root):
     output_df = pd.DataFrame(output_rows, columns=FINAL_COLUMNS)
     if not output_df.empty:
         output_df = (output_df.sort_values(["review_id", "aspect_probability"], ascending=[True, False])
-                     .drop_duplicates(["review_id", "canonical_aspect"], keep="first").reset_index(drop=True))
+                     .reset_index(drop=True))
         validate_export(output_df)
     status_df = pd.DataFrame(status_rows, columns=["review_id","product_id","domain","status","run_id"])
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -198,7 +207,7 @@ def run_inference(input_path, output_path, project_root):
     print(f"Device: {device}")
     print(f"Input reviews: {len(batch)}")
     print(f"Review-aspect predictions: {len(output_df)}")
-    print(f"No-aspect reviews: {len(status_df)}")
+    print(f"No-aspect reviews: {status_df.status.eq('no_aspect_detected').sum()}")
     print(f"Prediction export: {output_path}")
     print(f"Status export: {status_path}")
     return output_df, status_df

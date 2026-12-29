@@ -1,0 +1,7 @@
+domain,split,reviews,no_in_scope_aspect
+laptop,dev,325,107
+laptop,test,532,182
+laptop,train,1259,421
+phone,dev,307,191
+phone,test,522,299
+phone,train,1276,743

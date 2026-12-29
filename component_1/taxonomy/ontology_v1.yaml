@@ -1,0 +1,56 @@
+# OG-UST semantic aspect ontology v1.0  (extends taxonomy v0.2, same 27 leaf labels)
+# Three levels:  ROOT -> concept CLUSTER (cross-category) -> leaf aspect,
+# and every leaf also carries a GROUP (COMMON / PHONE_SPECIFIC / LAPTOP_SPECIFIC).
+# Clusters deliberately span groups: e.g. laptop 'keyboard' and phone 'biometrics_security'
+# share the INPUT_INTERACTION cluster with the common aspect 'usability'.
+# That cluster membership is the channel through which category-specific aspects
+# borrow statistical strength from common aspects (selective transfer).
+version: '1.0'
+taxonomy_version: '0.2'
+groups: [COMMON, PHONE_SPECIFIC, LAPTOP_SPECIFIC]
+similarity:            # soft label similarity used by ontology-weighted SupCon
+  same_cluster: 0.5
+  same_group: 0.1
+gate_prior:            # prior probability mass given to the SHARED path (g0)
+  common: 0.8
+  specific_with_common_sibling: 0.35
+  specific_isolated: 0.1
+clusters:
+  POWER:               {aspects: [battery, charging_power]}
+  COMPUTE:             {aspects: [cpu, performance, graphics, motherboard]}
+  DISPLAY_DESIGN:      {aspects: [display, design, portability]}
+  CONNECTIVITY:        {aspects: [connectivity, mobile_network, nfc, gps, ports]}
+  INPUT_INTERACTION:   {aspects: [usability, keyboard, mouse, biometrics_security]}
+  MEMORY_STORAGE:      {aspects: [memory, storage, optical_drive]}
+  RELIABILITY_THERMAL: {aspects: [durability, fans_cooling]}
+  VALUE:               {aspects: [price]}
+  SOFTWARE:            {aspects: [software_system]}
+  CAMERA_AUDIO:        {aspects: [camera, call_quality]}
+descriptions:          # used to initialise label embeddings from the encoder's own word embeddings
+  battery: battery life and endurance
+  charging_power: charging speed charger power adapter
+  connectivity: wifi bluetooth connection wireless
+  cpu: processor cpu speed cores
+  design: design look style appearance build size
+  display: screen display resolution brightness
+  durability: durability reliability build quality lifespan
+  memory: memory ram storage capacity
+  performance: overall performance speed lag smooth
+  price: price value for money cost
+  software_system: software operating system apps updates
+  usability: ease of use usability simple
+  biometrics_security: fingerprint face unlock security
+  call_quality: call quality microphone speaker voice
+  camera: camera photo video picture quality
+  gps: gps navigation location
+  mobile_network: mobile network signal sim reception
+  nfc: nfc contactless payment
+  fans_cooling: fan cooling heat noise temperature
+  graphics: graphics gpu gaming video card
+  keyboard: keyboard keys typing backlight
+  motherboard: motherboard board hardware failure
+  mouse: mouse touchpad trackpad pointer
+  optical_drive: optical drive dvd cd
+  portability: portability weight thin light carry
+  ports: ports usb hdmi connectors
+  storage: storage hard drive ssd disk space
