@@ -23,13 +23,17 @@ def main():
     p.add_argument('--output', type=Path, default=ROOT / 'results' / 'shared')
     p.add_argument('--batch', type=int, default=16)
     a = p.parse_args()
+    return infer(a.seed_dir, a.input, a.output, a.batch)
+
+def infer(seed_dir, input_path, output, batch=4):
+    a = SimpleNamespace(seed_dir=Path(seed_dir), input=Path(input_path), output=Path(output), batch=batch)
     if a.output.exists() and not a.output.is_dir():
-        p.error('output path exists and is not a directory')
+        raise ValueError('output path exists and is not a directory')
     if a.output.exists():
         allowed = {'OUTPUT_SCHEMA.md', 'C2_C3_C4_HANDOFF.md'}
         unexpected = [item.name for item in a.output.iterdir() if item.name not in allowed]
         if unexpected:
-            p.error('output folder already contains generated or unrelated files; archive them before creating a new handoff')
+            raise ValueError('output folder already contains generated or unrelated files; archive them before creating a new handoff')
     from transformers import AutoConfig, AutoModel, AutoModelForSequenceClassification, AutoTokenizer
     rd=lambda path:json.loads(path.read_text()); ar=a.seed_dir/'ogust'; sr=a.seed_dir/'sentiment_og'; cfg=rd(ar/'model/ogust_inference_config.json'); ac=rd(ar/'aspect_reliability.json'); sc=rd(sr/'reliability_config.json')
     if cfg['variant']!='ogust' or cfg['labels']!=ONT.labels: raise ValueError('unexpected model/label version')

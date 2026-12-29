@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def read_predictions(root):
     groups = yaml.safe_load((root/'taxonomy/aspect_taxonomy_v0_2.yaml').read_text())['groups']
     labels = sum(groups.values(), [])
-    files = [root/'results/baselines/baseline_test_predictions.csv', root/'results/transfer/transfer_test_predictions.csv']
+    files = [root/'tests/fixtures/historical/baseline_test_predictions.csv', root/'tests/fixtures/historical/transfer_test_predictions.csv']
     d = pd.concat([pd.read_csv(f) for f in files], ignore_index=True)
     gold = pd.read_csv(root/'data/processed/mabsa_multilabel_reviews.csv')
     gold = gold[gold.split.eq('test')].set_index('review_id')

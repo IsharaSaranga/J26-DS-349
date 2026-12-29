@@ -1,8 +1,7 @@
 """OG-UST experiments: Ontology-Guided, Uncertainty-aware Selective Transfer for low-resource cross-category ABSA.
 
 Reuses the frozen M-ABSA pipeline (final_data, train_final helpers, final_metrics). Never overwrites earlier results.
-  python src/train_ogust.py --seeds 42 43 44 --epochs 8 --output results/ogust_main
-  python src/train_ogust.py --seeds 42 --epochs 1 --max-train 200 --variants ogust --baselines b2 --low-resource --output results/ogust_smoke   # sanity only
+Notebook-first orchestration in notebooks 03 and 04.
 """
 import argparse, gc, hashlib, json, platform, sys
 from pathlib import Path
@@ -142,7 +141,7 @@ def run_sentiment_og(s, test_reviews, aspect_dir, tok, a, device, out, seed, gol
     del model; gc.collect(); torch.cuda.empty_cache()
 
 
-def main():
+def make_config(argv):
     p = argparse.ArgumentParser()
     p.add_argument('--model', default='roberta-base'); p.add_argument('--epochs', type=int, default=8); p.add_argument('--batch', type=int, default=16)
     p.add_argument('--maxlen', type=int, default=192); p.add_argument('--sent-maxlen', type=int, default=224); p.add_argument('--lr', type=float, default=2e-5); p.add_argument('--head-lr', type=float, default=5e-4)
@@ -150,10 +149,13 @@ def main():
     p.add_argument('--seeds', type=int, nargs='+', default=[42, 43, 44]); p.add_argument('--variants', nargs='+', default=list(VARIANTS), choices=list(VARIANTS))
     p.add_argument('--baselines', nargs='*', default=['b1', 'b2', 'b3', 'b4']); p.add_argument('--low-resource', type=float, nargs='*', default=[]); p.add_argument('--alpha', type=float, nargs='+', default=[.05, .1, .2])
     p.add_argument('--export-alpha', type=float, default=.1); p.add_argument('--pair-acceptance',type=float,default=.8); p.add_argument('--no-sentiment', action='store_true'); p.add_argument('--no-sent-hint', action='store_true'); p.add_argument('--max-train', type=int, default=0, help='smoke tests only')
-    p.add_argument('--output', type=Path, default=ROOT / 'results/ogust_main'); p.add_argument('--data-dir', type=Path, default=ROOT / 'data/final'); p.add_argument('--save-first-seed', action='store_true'); p.add_argument('--compare-sent-hint',action='store_true'); p.add_argument('--low-resource-sentiment',action='store_true'); p.add_argument('--joint-baseline',action='store_true'); a = p.parse_args()
+    p.add_argument('--output', type=Path, default=ROOT / 'results/ogust_main'); p.add_argument('--data-dir', type=Path, default=ROOT / 'data/final'); p.add_argument('--save-first-seed', action='store_true'); p.add_argument('--compare-sent-hint',action='store_true'); p.add_argument('--low-resource-sentiment',action='store_true'); p.add_argument('--joint-baseline',action='store_true'); a = p.parse_args(argv)
+    return a
+
+def prepare_experiment(a):
     a.matched_head_lr=True; a.research_selection=True; a.threshold_objective='supported_macro'
-    if not (0<a.export_alpha<1 and 0<a.pair_acceptance<1): p.error('invalid alpha/acceptance')
-    if a.output.exists() and any(a.output.iterdir()): p.error('choose a new empty output path (never overwrite results)')
+    if not (0<a.export_alpha<1 and 0<a.pair_acceptance<1): raise ValueError('invalid alpha/acceptance')
+    if a.output.exists() and any(a.output.iterdir()): raise ValueError('choose a new empty output path (never overwrite results)')
     if a.data_dir == ROOT / 'data/final': prepare(ROOT, a.data_dir)
     from transformers import AutoTokenizer
     tok = AutoTokenizer.from_pretrained(a.model); device = torch.device('cuda' if torch.cuda.is_available() else 'cpu'); print('Device:', device, flush=True)
@@ -163,31 +165,29 @@ def main():
         def small(df):
             return pd.concat([x.sample(min(a.max_train,len(x)),random_state=0) for _,x in df.groupby('domain')],ignore_index=True)
         tr,dv,te=map(small,(tr,dv,te)); s=s[s.review_id.isin(set(tr.review_id)|set(dv.review_id)|set(te.review_id))]
-    if a.epochs<1 or a.batch<1 or any(not 0<f<=1 for f in a.low_resource): p.error('Invalid epochs/batch/fractions')
+    if a.epochs<1 or a.batch<1 or any(not 0<f<=1 for f in a.low_resource): raise ValueError('Invalid epochs/batch/fractions')
     dv, pc, cc = split_dev(dv)
     a.output.mkdir(parents=True,exist_ok=True); pd.concat([dv,pc,cc])[['review_id','domain','calibration_role']].to_csv(a.output/'calibration_split.csv',index=False)
     hashes = {n: hashlib.sha256((a.data_dir / n).read_bytes()).hexdigest() for n in ['reviews.csv', 'gold_pairs.csv', 'sentiment.csv']}
-    dump(a.output / 'manifest.json', {'settings': {k: str(v) if isinstance(v, Path) else v for k, v in vars(a).items()}, 'data_sha256': hashes, 'ontology_sha256':hashlib.sha256((ROOT/'taxonomy/ontology_v1.yaml').read_bytes()).hexdigest(), 'taxonomy_sha256':hashlib.sha256((ROOT/'taxonomy/aspect_taxonomy_v0_2.yaml').read_bytes()).hexdigest(), 'torch': torch.__version__, 'python': platform.python_version(), 'device': str(device), 'status': 'running','smoke_only':bool(a.max_train), 'dataset_protocol':json.loads((a.data_dir/'dataset_manifest.json').read_text()) if (a.data_dir/'dataset_manifest.json').exists() else 'original benchmark',
+    dump(a.output / 'manifest.json', {'settings': {k: str(v) if isinstance(v, Path) else v for k, v in vars(a).items()}, 'data_sha256': hashes, 'ontology_sha256':hashlib.sha256((ROOT/'taxonomy/ontology_v1.yaml').read_bytes()).hexdigest(), 'taxonomy_sha256':hashlib.sha256((ROOT/'taxonomy/aspect_taxonomy_v0_2.yaml').read_bytes()).hexdigest(), 'torch': torch.__version__, 'python': platform.python_version(), 'device': str(device), 'gpu': torch.cuda.get_device_name(0) if torch.cuda.is_available() else None, 'status': 'running','smoke_only':bool(a.max_train), 'dataset_protocol':json.loads((a.data_dir/'dataset_manifest.json').read_text()) if (a.data_dir/'dataset_manifest.json').exists() else 'original benchmark',
           'protocol': 'same splits, domain-valid BCE, train-only clipped pos_weight, predeclared supported-macro composite selection for all rerun aspect models; matched head LR; disjoint review-text-grouped selection/probability-pair/conformal partitions; historical test exploratory only.'})
-    for seed in a.seeds:
-        base = a.output / f'seed_{seed}'
-        for kind in a.baselines: print(seed, kind, flush=True); run_aspect(kind, tr, dv, te, g, tok, a, device, base / kind, seed, False)
-        for v in a.variants: print(seed, v, flush=True); run_og(v, tr, dv, te, g, tok, a, device, base / v, seed, save=a.save_first_seed and seed == a.seeds[0] and v == 'ogust', pc=pc, cc=cc)
-        if not a.no_sentiment and 'ogust' in a.variants: run_sentiment_og(s, te, base / 'ogust', tok, a, device, base / 'sentiment_og', seed, g,dv,pc,cc,not a.no_sent_hint,save=a.save_first_seed and seed==a.seeds[0])
-        if a.compare_sent_hint and not a.no_sentiment and 'ogust' in a.variants: run_sentiment_og(s,te,base/'ogust',tok,a,device,base/'sentiment_no_hint',seed,g,dv,pc,cc,False)
-        if a.joint_baseline:
-            from joint_baseline import run_joint_baseline
-            run_joint_baseline(tr,dv,te,g,tok,a,device,base/'b6_joint',seed)
-        for d in DOM:
-            for frac in a.low_resource:
-                pool=tr[tr.domain.eq(d)]; target = pool.sample(n=max(1,round(frac*len(pool))), random_state=seed); mixed = pd.concat([target, tr[~tr.domain.eq(d)]], ignore_index=True); val, test = dv[dv.domain.eq(d)].reset_index(drop=True), te[te.domain.eq(d)].reset_index(drop=True); sc = f'low_{d}_{frac}'
-                for kind in [k for k in a.baselines if k in ('b1', 'b2')]: run_aspect(kind, target if kind == 'b1' else mixed, val, test, g, tok, a, device, base / sc / kind, seed, False)
-                lp,lc=pc[pc.domain.eq(d)],cc[cc.domain.eq(d)]
-                run_og('ogust', mixed, val, test, g, tok, a, device, base / sc / 'ogust', seed,pc=lp,cc=lc)
-                if a.low_resource_sentiment and not a.no_sentiment:
-                    ss=s[~s.split.eq('train') | s.review_id.isin(mixed.review_id)]
-                    run_sentiment_og(ss,test,base/sc/'ogust',tok,a,device,base/sc/'sentiment_og',seed,g,val,lp,lc)
-    og_report.summarize(a.output); from research_report import summarize_research; summarize_research(a.output); m = json.loads((a.output / 'manifest.json').read_text()); m['status'] = 'completed'; dump(a.output / 'manifest.json', m)
+    return tr, dv, te, g, s, pc, cc, tok, device
 
+def run_job(folder, fn, *args, **kwargs):
+    folder = Path(folder)
+    if (folder / '_completed.json').exists():
+        print('Already completed:', folder, flush=True); return
+    if folder.exists() and any(folder.iterdir()):
+        raise RuntimeError(f'Partial job at {folder}; preserve it and start a new run or archive that partial folder before retrying the cell.')
+    print('Training:', folder, flush=True)
+    fn(*args, **kwargs)
+    dump(folder / '_completed.json', {'status': 'completed'})
 
-if __name__ == '__main__': main()
+def complete_experiment(a, expected, low_only=False):
+    missing = [str(x) for x in expected if not (x / '_completed.json').exists()]
+    if missing: raise RuntimeError('Incomplete jobs: ' + ', '.join(missing))
+    if not low_only: og_report.summarize(a.output)
+    from research_report import summarize_research
+    summarize_research(a.output)
+    m = json.loads((a.output / 'manifest.json').read_text()); m['status']='completed'; m['completed_jobs']=len(expected); dump(a.output/'manifest.json',m)
+    print('Completed:', a.output)

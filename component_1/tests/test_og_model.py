@@ -57,7 +57,7 @@ def test_variants_construct_and_run():
 
 def test_cluster_loss_matches_numpy_noisy_or():
     ids, am, dom = batch(); m = model(); o = m(ids, am, dom); y = targets(m, dom)
-    got = float(cluster_noisy_or_loss(o['logits'], y, o['valid'], m.membership))
+    got = float(cluster_noisy_or_loss(o['logits'], y, o['valid'], m.membership).detach())
     z, v, yy, M = o['logits'].detach().numpy(), o['valid'].numpy(), y.numpy(), ONT.membership; tot, cnt = 0., 0
     for b in range(4):
         for c in range(M.shape[0]):

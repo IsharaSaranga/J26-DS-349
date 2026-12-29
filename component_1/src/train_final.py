@@ -169,29 +169,3 @@ def run_sentiment(s,gold,test,tok,a,device,out,seed,aspect_predictions,save=Fals
         art=ROOT/'artifacts/sentiment'; art.mkdir(parents=True,exist_ok=True); torch.save(model.state_dict(),art/'sentiment_model_state_dict.pt'); tok.save_pretrained(art/'tokenizer'); model.config.save_pretrained(art/'model_config'); dump(art/'sentiment_inference_config.json',{'model_name':a.model,'model_version':f'sentiment_final_seed{seed}','calibration_version':f'temperature_dev_seed{seed}','temperature':temp,'max_length':a.sent_maxlen,'sentiment_to_id':SENT,'id_to_sentiment':{v:k for k,v in SENT.items()}})
     del model; gc.collect(); torch.cuda.empty_cache()
 
-def main():
-    p=argparse.ArgumentParser(); p.add_argument('--model',default='roberta-base'); p.add_argument('--epochs',type=int,default=4); p.add_argument('--batch',type=int,default=8); p.add_argument('--maxlen',type=int,default=192); p.add_argument('--sent-maxlen',type=int,default=224); p.add_argument('--lr',type=float,default=2e-5); p.add_argument('--seeds',type=int,nargs='+',default=[42,43,44]); p.add_argument('--low-resource',type=float,nargs='*',default=[.1,.25,.5]); p.add_argument('--output',type=Path,default=ROOT/'results/final_experiments'); p.add_argument('--data-dir',type=Path,default=ROOT/'data/final'); p.add_argument('--no-export',action='store_true'); a=p.parse_args()
-    if min(a.epochs,a.batch,a.maxlen,a.sent_maxlen)<1 or not all(0<f<1 for f in a.low_resource): p.error('invalid hyperparameters')
-    if a.output.exists() and any(a.output.iterdir()): p.error('choose a new empty output path to avoid overwriting results')
-    if a.data_dir==ROOT/'data/final': prepare(ROOT,a.data_dir)
-    from transformers import AutoTokenizer
-    tok=AutoTokenizer.from_pretrained(a.model); device=torch.device('cuda' if torch.cuda.is_available() else 'cpu'); print('Device:',device,flush=True)
-    r=pd.read_csv(a.data_dir/'reviews.csv'); g=pd.read_csv(a.data_dir/'gold_pairs.csv'); s=pd.read_csv(a.data_dir/'sentiment.csv'); tr,dv,te=[r[r.split.eq(k)].reset_index(drop=True) for k in ('train','dev','test')]
-    if not all(len(x) for x in (tr,dv,te)): raise ValueError('missing split')
-    if (labels_for(r).astype(bool)&~mask_for(r.domain)).any(): raise ValueError('invalid domain aspect gold')
-    hashes={n:hashlib.sha256((a.data_dir/n).read_bytes()).hexdigest() for n in ['reviews.csv','gold_pairs.csv','sentiment.csv']}; dump(a.output/'manifest.json',{'settings':{k:str(v) if isinstance(v,Path) else v for k,v in vars(a).items()},'data_sha256':hashes,'torch':torch.__version__,'python':platform.python_version(),'device':str(device),'status':'running','protocol':'all models use domain-valid BCE and identical train-only clipped weights; unweighted B4 ablation; development-only threshold/epoch selection; first seed is predeclared deployment candidate; B3 vs B4 hierarchy + gate, B4 no_gate removes selective fusion; no_hierarchy keeps gated fusion but replaces hierarchy heads with flat head'})
-    summaries=[]
-    for seed in a.seeds:
-        base=a.output/f'seed_{seed}'
-        for kind in ['b1','b2','b3','b4','b4_no_gate','b4_no_hierarchy','b4_unweighted']:
-            print(seed,kind,flush=True); m=run_aspect(kind,tr,dv,te,g,tok,a,device,base/kind,seed,save=kind=='b4' and seed==a.seeds[0] and not a.no_export); summaries.append({'seed':seed,'scenario':'full','model':kind,**m}); pd.DataFrame(summaries).to_csv(a.output/'summary.csv',index=False)
-        run_sentiment(s,g,te,tok,a,device,base/'sentiment',seed,base/'b4/predictions.csv',save=seed==a.seeds[0] and not a.no_export)
-        for d in DOM:
-            for frac in a.low_resource:
-                target=tr[tr.domain.eq(d)].sample(frac=frac,random_state=seed); source=tr[~tr.domain.eq(d)]; mixed=pd.concat([target,source],ignore_index=True); val=dv[dv.domain.eq(d)]; test=te[te.domain.eq(d)]
-                for kind in ['b1','b2','b3','b4']:
-                    scenario=f'low_{d}_{frac}'; m=run_aspect(kind,target if kind=='b1' else mixed,val,test,g,tok,a,device,base/scenario/kind,seed); summaries.append({'seed':seed,'scenario':scenario,'model':kind,**m}); pd.DataFrame(summaries).to_csv(a.output/'summary.csv',index=False)
-    from summarize_final import summarize
-    summarize(a.output); m=json.loads((a.output/'manifest.json').read_text()); m['status']='completed'; dump(a.output/'manifest.json',m)
-
-if __name__=='__main__': main()

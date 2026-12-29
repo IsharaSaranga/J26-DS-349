@@ -1,38 +1,35 @@
-# Component 1 — OG-UST v3 research execution package
+# Component 1 — OG-UST v3 | Notebook edition
 
-**Research scope:** Ontology-guided, uncertainty-aware selective transfer for smartphone/laptop aspect-based sentiment analysis, with joint aspect–sentiment reliability estimation.
+The active research workflow is in `notebooks/`. Core reusable neural model, metric, calibration, and dataset functions remain in `src/`. The notebooks call these directly; no terminal training runner or legacy notebooks are required. The scientific architecture remains OG-UST v3.
 
-This package implements the research experiments, not a completed empirical claim. Real pretrained RoBERTa training, independent human annotations, ontology expert review, and final confirmation are pending. The v2 archive and old B1–B4 results are historical only; do not compare their scores directly with v3's expanded benchmark and changed selection protocol.
+## Setup on Windows (VS Code)
 
-## VS Code quick start (Windows PowerShell)
-
-Open the extracted `component_1` folder (the folder containing `run_research.py`) in VS Code. Use a 64-bit Python 3.11 environment; choose the `.venv` interpreter. If using an NVIDIA GPU, install a compatible CUDA-enabled PyTorch wheel according to the official PyTorch installation selector before the other dependencies. The first real run needs internet to download the pretrained model; a CPU run is possible but full experiments are expensive.
+Open the extracted `component_1` folder. Use the existing working Python 3.14.2 virtual environment, or create a fresh one with `py -3.14 -m venv .venv`. Install dependencies (including Jupyter kernel and plotting support):
 
 ```powershell
-py -3.11 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install --upgrade pip
-.\.venv\Scripts\python.exe -m pip install -r requirements-final.txt
-.\.venv\Scripts\python.exe run_research.py check
-.\.venv\Scripts\python.exe run_research.py smoke --batch 4
-.\.venv\Scripts\python.exe run_research.py bundle
+.\.venv\Scripts\python.exe -m pip install --only-binary=:all: -r requirements-final.txt
+.\.venv\Scripts\python.exe -m pip check
 ```
 
-**Stop after smoke and inspect results.** Upload `c1_results_*.zip` for review. A smoke run uses small samples and 1 epoch; scores are not research results. If smoke completes and the environment is suitable, run:
+Install the VS Code Python and Jupyter extensions. In the notebook's **Select Kernel**, choose the project's `.venv\Scripts\python.exe`. If a registered kernel is needed:
 
 ```powershell
-.\.venv\Scripts\python.exe run_research.py main --batch 8 --epochs 8 --seeds 42 43 44
-.\.venv\Scripts\python.exe run_research.py low --batch 8 --epochs 8 --seeds 42 43 44
-.\.venv\Scripts\python.exe run_research.py bundle
+.\.venv\Scripts\python.exe -m ipykernel install --user --name ogust-v3 --display-name "OG-UST v3 (.venv)"
 ```
 
-Reduce batch to 4 or 2 if CUDA runs out of memory; keep settings matched across comparisons and document any change. Use a distinct `--run-id` when retrying. There is no automatic checkpoint-resume. Avoid running `all` before smoke validation; low-resource experiments train many models. Bundle omits checkpoint weights by default. Keep trained weights locally.
+## Execution order
 
-## Research workflow
+| Notebook | Purpose |
+|---|---|
+| 01_Data_Preparation.ipynb | Environment, 38 tests, benchmark rebuild, EDA and support audit |
+| 02_Annotation_and_External_Data.ipynb | Ontology review, human annotation, rare-label enrichment, independent test preparation; gated by switches |
+| 03_Main_Training_and_Ablations.ipynb | B1–B6, OG-UST, ablation, sentiment, calibration, statistical summary |
+| 04_Low_Resource_Experiments.ipynb | Both target directions and four fractions; no duplicate main experiments |
+| 05_Results_Analysis_and_Bundle.ipynb | Results, charts, diagnostics and upload ZIP |
+| 06_Final_Inference_and_Export.ipynb | Validated checkpoint inference and real C2–C4 outputs |
 
-Read `FINAL_RESEARCH_GUIDE.md` for data/ontology review, annotation, augmentation, external evaluation, metrics, and handoff. The default benchmark is `data/research_benchmark`, which includes 4,221 reviews and explicitly mapped out-of-scope examples. The original `data/final` is preserved. The ontology is unchanged to preserve the approved label schema until reviewed. `OGUST_PLAN.md`, Colab notebooks, and archived B1–B4 guides describe earlier iterations, not the default v3 execution path.
+For the initial exploratory benchmark, run 01 → 03 → 04 → 05. Notebook 02 is required before confirmatory external testing (set `DATASET='external'` in 03 once ready); 06 needs a chosen real checkpoint and verified shared data. All training notebooks default to batch 4, 8 epochs and seeds 42/43/44. Optional `MODE='quick'` in 03 is solely a smoke experiment, not evidence of superiority. Use CUDA if available; CPU-only can be extremely slow. First pretrained run requires internet access to the model repository.
 
-## What was verified
+Run cells in order. Each training initialization creates a unique output directory; completed job markers prevent overwrite within the same live kernel. On failure preserve partial files, then archive only the incomplete job folder before retrying that cell, or start a new run. Do not reset configuration halfway through a run. 05 can bundle partial results for troubleshooting; it does not plot partial or quick runs as scientific evidence. The bundle excludes model checkpoints and review-text CSVs by default; check remaining pseudonymous IDs and paths before sharing.
 
-- Original unit tests plus four new v3 tests passed (38 total; one existing PyTorch warning).
-- A tiny, offline mock-encoder integration run exercised B1/B2, B5/B6, OG-UST, shuffled/uncertainty controls, sentiment, joint confidence, low-resource evaluation and aggregate outputs. It is a code-path test only; no mock scores are included.
-- Real pretrained model training/download and GPU runs were not performed in the authoring environment (Transformers unavailable). Human gold labels and expert approval are not included.
+The raw, processed, final and current benchmark data are kept for reproducibility. Two historical prediction CSVs in `tests/fixtures/historical/` are required for the regression test, not new experimental results. Keep the original ZIP as a historical evidence archive. `FINAL_RESEARCH_GUIDE.md` specifies the research protocol and limitations. No new human annotations, approved ontology, real trained checkpoints or confirmatory outcomes are supplied.

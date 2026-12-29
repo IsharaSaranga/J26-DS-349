@@ -1,1 +1,0 @@
-Offline mock encoder integration run completed. No pretrained weights, no valid model performance claims. Tested B1/B2, B5/B6, OG-UST, shuffled, no-uncertainty, sentiment variants, 25% target both directions, joint and aggregate reporting. Outputs deliberately not packaged.

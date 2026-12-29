@@ -1,7 +1,7 @@
 """OG-UST: Ontology-Guided, Uncertainty-aware Selective Transfer model + losses (PyTorch).
 
 NOTE: written without a GPU/torch in the authoring sandbox; tests/test_og_model.py exercises forward/backward
-on a tiny synthetic encoder and runs on Colab (see RUN_OGUST_COLAB.ipynb / OGUST_PLAN.md).
+on a tiny synthetic encoder and runs on Colab (see notebooks/03_Main_Training_and_Ablations.ipynb / OGUST_PLAN.md).
 """
 import math
 import numpy as np

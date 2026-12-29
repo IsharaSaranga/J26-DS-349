@@ -1,9 +1,0 @@
-..................................                                       [100%]
-=============================== warnings summary ===============================
-tests/test_og_model.py::test_cluster_loss_matches_numpy_noisy_or
-  /mnt/data/component_comparison/new/component_1/tests/test_og_model.py:60: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
-  Consider using tensor.detach() first. (Triggered internally at /pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:836.)
-    got = float(cluster_noisy_or_loss(o['logits'], y, o['valid'], m.membership))
-
--- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-34 passed, 1 warning in 14.93s
